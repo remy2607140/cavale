@@ -1,0 +1,6 @@
+# Essai tapis
+
+Page qui lit la vitesse d'un tapis ProForm / NordicTrack en Bluetooth, depuis un navigateur compatible (Bluefy sur iPad).
+Lecture seule : aucune commande de départ, d'arrêt, de vitesse ni de pente.
+
+Protocole d'après [QZ (qdomyos-zwift)](https://github.com/cagnulein/qdomyos-zwift). Licence GPL-3.0-or-later.
