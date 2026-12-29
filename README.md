@@ -7,7 +7,7 @@ Protocole d'après [QZ (qdomyos-zwift)](https://github.com/cagnulein/qdomyos-zwi
 
 ## Grand Air pour iPad
 
-Dans `grand-air/` : l'application complète, à ouvrir dans Bluefy. Elle lit le tapis et peut régler sa pente (0 à 10 %). Elle ne contient aucun ordre de départ, d'arrêt ou de vitesse. Les séances et les vidéos restent sur l'appareil.
+Dans `grand-air/` : l'application complète, à ouvrir dans Bluefy. Elle lit le tapis, règle sa pente (0 à 10 %) et, seulement après un appui, le lance à 2 km/h, l'arrête ou va vers la vitesse conseillée. Ces commandes passent par le Bluetooth : elles ne remplacent ni le bouton Stop du tapis, ni la clé de sécurité. Les séances et les vidéos restent sur l'appareil.
 
 ## Essai de la pente
 
