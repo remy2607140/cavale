@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Essai marche et arrêt</title>
+<!--
+  Départ à 2 km/h, vitesse de 2 à 4 km/h et arrêt d'un tapis ProForm / NordicTrack en Bluetooth, depuis un navigateur.
+  Protocole : d'après QZ (qdomyos-zwift, docs/fitpro-protocol.md et fitproprotocol.h).
+  Licence : GPL-3.0-or-later, comme QZ. Aucune donnée n'est envoyée ni enregistrée.
+-->
+<style>
+:root{--fond:#f3f5f1;--carte:#fff;--encre:#17251d;--doux:#56665c;--vert:#1c6b45;--trait:#d9dfd8;--alerte:#9a3412}
+@media (prefers-color-scheme:dark){:root{--fond:#101713;--carte:#1a231d;--encre:#edf3ee;--doux:#a3b3a8;--vert:#5cc48e;--trait:#2e3a32;--alerte:#fdba74}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--encre);font:18px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;line-height:1.2;margin:0 0 4px}
+p{margin:0 0 12px}.doux{color:var(--doux)}
+.carte{background:var(--carte);border:1px solid var(--trait);border-radius:18px;padding:22px;margin-top:18px}
+#vitesse{font-size:clamp(88px,24vw,168px);line-height:1;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.unite{font-size:24px;color:var(--doux)}
+.lignes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+.lignes b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.lignes span{color:var(--doux);font-size:15px}
+button{font:inherit;font-weight:600;min-height:54px;padding:0 24px;border-radius:14px;border:1px solid var(--trait);background:var(--carte);color:var(--encre);cursor:pointer}
+button.fort{background:var(--vert);border-color:var(--vert);color:#fff;width:100%;font-size:21px;min-height:64px}
+@media (prefers-color-scheme:dark){button.fort{color:#08130d}}
+button:disabled{opacity:.55}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--vert);outline-offset:3px}
+.rang{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#etat{font-weight:600;margin:16px 0 0}#etat.alerte{color:var(--alerte)}
+ol{padding-left:24px;margin:0}li{margin-bottom:8px}
+textarea{width:100%;height:220px;margin-top:12px;font:13px/1.4 ui-monospace,Menlo,monospace;background:var(--fond);color:var(--encre);border:1px solid var(--trait);border-radius:10px;padding:10px}
+.danger{background:#9a1c1c;border-color:#9a1c1c;color:#fff;font-size:21px}.danger p{margin:0}button.stop{background:#b42318;border-color:#b42318;color:#fff;width:100%;font-size:24px;min-height:84px}
+[hidden]{display:none!important}
+a{color:var(--vert)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Essai marche et arrêt</h1>
+  <p class="doux"><b>Cette page peut faire tourner la bande.</b> Elle démarre à 2 km/h, monte à 4 km/h au plus, et seulement quand tu appuies. Essai à faire sans personne sur la bande.</p>
+
+  <div class="carte" id="sansBluetooth" hidden>
+    <p><b>Ce navigateur ne sait pas utiliser le Bluetooth.</b></p>
+    <p>Sur l'iPad, installe <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> (gratuit), puis ouvre cette même adresse dedans.</p>
+  </div>
+
+  <div class="carte">
+    <button class="fort" id="connecter">Connecter</button>
+    <div class="rang">
+      <button id="tous">Mon tapis n'est pas dans la liste</button>
+      <button id="arreter" hidden>Déconnecter</button>
+    </div>
+    <p id="etat" role="status">Pas encore connecté.</p>
+  </div>
+
+  <div class="carte">
+    <div><span id="vitesse">–</span> <span class="unite">km/h</span></div>
+    <div class="lignes">
+      <div><b id="pente">–</b><span>pente</span></div>
+      <div><b id="duree">0:00</b><span>temps connecté</span></div>
+      <div><b id="mesures">0</b><span>mesures reçues</span></div>
+    </div>
+  </div>
+
+  <div class="carte danger" id="danger" role="alert" hidden><p><b>Je ne peux plus arrêter le tapis d'ici.</b> Appuie sur son bouton Stop, ou retire la clé de sécurité.</p></div>
+
+  <div class="carte">
+    <button class="stop" id="stop" disabled>Arrêter la bande</button>
+    <p class="doux" style="margin-top:10px">Ce bouton passe par le Bluetooth : il ne remplace ni le bouton Stop du tapis, ni la clé de sécurité.</p>
+    <div class="rang"><button id="marche" disabled>Marche à 2 km/h</button></div>
+    <div id="confirmer" hidden>
+      <p style="margin-top:14px"><b>Personne sur la bande, et la clé de sécurité en place ?</b></p>
+      <div class="rang"><button id="confirme">Oui, démarrer</button><button id="annule">Annuler</button></div>
+    </div>
+    <div class="rang" id="vitesses">
+      <button data-v="2" disabled>2 km/h</button><button data-v="3" disabled>3 km/h</button><button data-v="4" disabled>4 km/h</button>
+    </div>
+    <p id="resultat" role="status" class="doux" style="margin-top:14px">Connecte le tapis pour commencer.</p>
+    <div class="rang"><button id="couper" disabled>Tester une coupure</button></div>
+    <div id="question" hidden>
+      <p style="margin-top:14px"><b>Attends dix secondes. La bande tourne-t-elle encore ?</b></p>
+      <div class="rang"><button id="oui">Oui, elle tourne</button><button id="non">Non, elle s'est arrêtée</button></div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <ol>
+      <li>Ferme Grand Air, QZ et iFit partout. <b>Personne sur la bande</b>, clé de sécurité en place, et toi à côté du bouton Stop du tapis.</li>
+      <li>Tapis arrêté, touche « Connecter ».</li>
+      <li>Touche « Marche à 2 km/h » et confirme. La bande doit partir doucement.</li>
+      <li>Essaie 3 km/h, puis 4 km/h, puis « Arrêter la bande ».</li>
+      <li>Refais une marche à 2 km/h, puis touche « Tester une coupure » : on verra ce que fait la bande quand l'iPad disparaît. Réponds à la question, puis arrête le tapis avec <b>son bouton Stop</b>.</li>
+      <li>Touche « Copier le rapport », même si quelque chose n'a pas marché.</li>
+    </ol>
+    <div class="rang"><button id="copier">Copier le rapport</button></div>
+    <p id="copie" class="doux" role="status"></p>
+    <textarea id="rapport" readonly hidden aria-label="Rapport de l'essai"></textarea>
+  </div>
+</main>
+<script>
+'use strict';
+const SERVICE='00001533-1412-efde-1523-785feabcd123';
+const ECRITURE='00001534-1412-efde-1523-785feabcd123';
+const LECTURE='00001535-1412-efde-1523-785feabcd123';
+
+// Tout ce que cette page peut envoyer, écrit en toutes lettres, plus le déverrouillage calculé plus bas.
+// Seules vitesses possibles : 2, 3 et 4 km/h. Il n'existe aucune fonction pour en fabriquer une autre.
+const QUESTIONS=Object.freeze({
+  appareil: Object.freeze(['fe020802','ff08020402040204818700000000000000000000']),
+  modules:  Object.freeze(['fe020802','ff08020402040404808800000000000000000000']),
+  commandes:Object.freeze(['fe020802','ff08020402040404889000000000000000000000']),
+  systeme:  Object.freeze(['fe020b02','ff0b020402070207820000008b00000000000000']),
+  version:  Object.freeze(['fe020a02','ff0a0204020602068400008c0000000000000000']),
+  limites:  Object.freeze(['fe020e02','ff0e0204020a040a020004000000d8ec00000000']),
+  mesurePouls:Object.freeze(['fe020d02','ff0d0204020904090200030314012a0000000000']),
+  mesure:   Object.freeze(['fe020d02','ff0d020402090409020003031001260000000000']),
+  depart:   Object.freeze(['fe021102','ff110204020d040d02020310c80000000200f200']),
+  vitesse2: Object.freeze(['fe020d02','ff0d020402090409020101c80000d90000000000']),
+  vitesse3: Object.freeze(['fe020d02','ff0d0204020904090201012c01003e0000000000']),
+  vitesse4: Object.freeze(['fe020d02','ff0d020402090409020101900100a20000000000']),
+  arret:    Object.freeze(['fe020d02','ff0d020402090409020200100400250000000000']),
+  repos:    Object.freeze(['fe020d02','ff0d020402090409020200100100220000000000']),
+  // préparation faite par QZ avant de piloter le 545i (champ 95) : ne met rien en marche à elle seule
+  preparation:Object.freeze(['fe021703','0012020402130413020c00000000000000000000','ff0500800000a500000000000000000000000000'])
+});
+const CODE={appareil:0x81,modules:0x80,commandes:0x88,systeme:0x82,version:0x84,limites:2,mesurePouls:2,mesure:2,depart:2,vitesse2:2,vitesse3:2,vitesse4:2,arret:2,repos:2,preparation:2,deverrouiller:0x90};
+const TAILLE={limites:13,mesurePouls:16,mesure:12,depart:5,vitesse2:5,vitesse3:5,vitesse4:5,arret:5,repos:5,preparation:5};
+const reponses={};
+const MARCHE=[2,10,11,13];
+
+const $=id=>document.getElementById(id);
+const hex=o=>Array.from(o,x=>x.toString(16).padStart(2,'0')).join('');
+const octets=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
+const attendre=ms=>new Promise(r=>setTimeout(r,ms));
+const fr=(n,d)=>n.toFixed(d).replace('.',',');
+
+let appareil=null,ecrire=null,voulu=false,session=0,debut=0,mesures=0,coupures=0,attente=null,morceaux=[];
+let derniereLigne='',vitesseMax=0,plusLongTrou=0,dernierRecu=0,cache=0;
+const journal=[],changements=[];
+function note(t){const l=new Date().toLocaleTimeString('fr-FR')+' '+t;journal.push(l);if(journal.length>400)journal.splice(120,1);}
+function dire(t,alerte){$('etat').textContent=t;$('etat').className=alerte?'alerte':'';note('['+t+']');}
+function delai(p,ms,quoi){let t;return Promise.race([p,new Promise((_,non)=>{t=setTimeout(()=>non(new Error('délai dépassé : '+quoi)),ms);})]).finally(()=>clearTimeout(t));}
+
+// Remet bout à bout les morceaux d'une réponse ; tout message abîmé est jeté.
+function assembler(m){
+  if(!m.length)return null;
+  if(m[0]===0xfe){morceaux=(m.length>=4&&m[1]===2&&m[3]>=2&&m[3]<=16)?[m]:[];return null;}
+  if(!morceaux.length)return null;
+  morceaux.push(m);
+  const tete=morceaux[0];
+  if(m[0]!==0xff&&morceaux.length<tete[3])return null;
+  const tout=morceaux;morceaux=[];
+  if(tout.length!==tete[3])return null;
+  const corps=[];
+  for(let i=1;i<tout.length;i++){
+    const c=tout[i],fin=i===tout.length-1,n=c[1];
+    if(c[0]!==(fin?0xff:i-1)||!n||n>18||c.length<2+n)return null;
+    corps.push(...c.slice(2,2+n));
+  }
+  if(corps.length!==tete[2]||corps.length<8||corps[0]!==1||corps[1]!==4||corps[2]!==2||corps[3]!==corps.length-4)return null;
+  const t=corps.slice(4),somme=t.slice(0,-1).reduce((a,b)=>(a+b)&255,0);
+  return t[1]===t.length&&t[t.length-1]===somme?t:null;
+}
+function recu(e){
+  const v=e.target.value,m=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();
+  const t=assembler(m);
+  if(!t||!attente)return;
+  const {nom,oui}=attente;
+  if(t[0]!==4&&t[0]!==2||t[2]!==CODE[nom])return;
+  if(TAILLE[nom]&&t.length!==TAILLE[nom]&&(t[3]===2||t.length!==5))return; // réponse tardive à une autre question
+  attente=null;oui(t);
+}
+async function demander(nom,ms=3000){
+  const question=nom==='deverrouiller'?deverrouillage():QUESTIONS[nom];
+  if(!question)throw new Error('question inconnue');
+  const c=ecrire;
+  const reponse=new Promise(oui=>{attente={nom,oui};});
+  try{
+    for(const h of question){
+      const o=octets(h);
+      await delai(c.writeValueWithResponse?c.writeValueWithResponse(o):c.writeValue(o),4000,'envoi');
+    }
+    const t=await delai(reponse,ms,'réponse « '+nom+' »');
+    reponses[nom]=t;
+    if(!nom.startsWith('mesure'))note(nom+' : '+hex(t));
+    return t;
+  }finally{attente=null;}
+}
+// Déverrouillage (0x90) : calcul repris de QZ, lui-même tiré d'OpenFit (GPL-3.0-or-later).
+// Il autorise les réglages à distance, mais n'en fait aucun.
+function deverrouillage(){
+  const i=reponses.appareil,s=reponses.systeme,v=reponses.version;
+  if(!i||!s||!v||i[3]!==2||s[3]!==2||v[3]!==2||i.length<11||s.length<16||v.length<6)throw new Error('informations du tapis incomplètes');
+  const petit=o=>o<128?o:o-256,mot4=(t,k)=>(t[k]|t[k+1]<<8|t[k+2]<<16|t[k+3]<<24);
+  let masque=0;for(let k=0;k<4;k++)masque=(masque+Math.imul(petit(i[6+k]),1<<8*k))|0;
+  const facteur=mot4(s,7);let cle=mot4(s,11);
+  if(cle===370357&&facteur===39915)cle=374677;
+  const c=[];
+  for(let k=0;k<32;k++){
+    const m=!(masque>>>k&1)?Math.imul(k+facteur|0,k+1):k<16?(cle<<16|cle>>16)>>k:cle>>k;
+    c.push((k+1^m)&255);
+  }
+  const secret=petit(v[4])*8;for(let k=0;k<4;k++)c.push(secret>>8*k&255);
+  const t=[4,40,0x90,...c];t.push(t.reduce((a,b)=>a+b&255,0));
+  const p=[2,4,2,40,...t.slice(0,40)],m=['fe022c04'];
+  for(let k=0;k<3;k++){const x=p.slice(k*18,k*18+18);m.push(hex([k===2?255:k,x.length,...x,...Array(18-x.length).fill(0)]));}
+  return m;
+}
+const mot=(t,i)=>t[i]|t[i+1]<<8;
+const signe=n=>n<32768?n:n-65536;
+function lireMesure(t,pouls){
+  if(t[3]!==2)return null;
+  const d=pouls?4:0,mode=t[8+d],consigne=mot(t,4)/100,bande=mot(t,9+d)/100;
+  // Le 545i laisse toujours « bande » à zéro : pendant la course, on montre la vitesse demandée.
+  return {mode,consigne,bande,pente:signe(mot(t,6))/100,vitesse:MARCHE.includes(mode)?consigne:bande};
+}
+function afficher(m,brut){
+  bande=m.consigne>0||m.bande>0;$('danger').hidden=true;
+  const n=performance.now();
+  if(dernierRecu)plusLongTrou=Math.max(plusLongTrou,n-dernierRecu);
+  dernierRecu=n;mesures++;vitesseMax=Math.max(vitesseMax,m.vitesse);
+  $('vitesse').textContent=fr(m.vitesse,1);$('pente').textContent=fr(m.pente,1)+' %';$('mesures').textContent=mesures;
+  const l=fr(m.vitesse,1)+' km/h, pente '+fr(m.pente,1)+' %, mode '+m.mode+', bande '+fr(m.bande,1);
+  if(l!==derniereLigne){derniereLigne=l;note(l+' : '+hex(brut));changements.push(l);}
+}
+const temps=()=>{const s=debut?Math.floor((Date.now()-debut)/1000):0;return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+setInterval(()=>{if(voulu&&debut)$('duree').textContent=temps();},500);
+
+let verrou=null;
+async function ecranAllume(oui){
+  try{
+    if(navigator.bluetooth&&navigator.bluetooth.setScreenDimEnabled){navigator.bluetooth.setScreenDimEnabled(oui);note('écran allumé (Bluefy) : '+oui);}
+    else if(oui&&navigator.wakeLock){verrou=await navigator.wakeLock.request('screen');note('écran allumé : oui');}
+    else if(verrou){await verrou.release();verrou=null;}
+  }catch(e){note('écran allumé : refusé, '+e.message);}
+}
+function effacer(){ if(bande)$('danger').hidden=false;derniere=null;action=null;occupe=false;arretVoulu=false;annulerDepart();boutons();$('vitesse').textContent='–';$('pente').textContent='–'; }
+
+let derniere=null,action=null,occupe=false,bande=false,arretVoulu=false,ouvert=false,decompte=0;
+const tourne=m=>!!m&&[2,10].includes(m.mode)&&m.consigne>0;
+const arrete=m=>!!m&&[1,3,4].includes(m.mode)&&m.consigne===0&&m.bande===0;
+function boutons(){
+  const pret=voulu&&!!derniere&&!occupe&&!action&&!decompte;
+  $('stop').disabled=!(voulu&&derniere);
+  $('marche').disabled=!(pret&&arrete(derniere));
+  if(!pret||!arrete(derniere))$('confirmer').hidden=true;
+  for(const b of document.querySelectorAll('#vitesses button')){const e=pret&&tourne(derniere)?+b.dataset.v-derniere.consigne:0;b.disabled=!e||e>1.01;}
+  $('couper').disabled=!(pret&&tourne(derniere)&&derniere.consigne<=2.01);
+}
+function resultat(t){$('resultat').textContent=t;note('>> '+t);}
+function annulerDepart(){if(decompte){clearInterval(decompte);decompte=0;}}
+// Un ordre n'est exécuté que tout de suite : plus vieux que 2 s, il est oublié, jamais rejoué.
+function ordonner(f){const t=Date.now();action=async m=>Date.now()-t>2000?resultat('Demande trop ancienne, oubliée. Réessaie.'):f(m);boutons();}
+class Interrompu extends Error{}
+const continuer=()=>{if(arretVoulu)throw new Interrompu('arrêt demandé');};
+async function autoriser(){
+  if(ouvert)return true;
+  const t=await demander('deverrouiller',5000);ouvert=t[3]===2;
+  if(!ouvert)resultat('Le tapis refuse les ordres à distance (code '+t[3]+').');
+  return ouvert;
+}
+// L'arrêt est le seul ordre qu'on répète : le redire ne peut rien faire bouger.
+async function stopper(mesurer){
+  arretVoulu=false;
+  for(let essai=1;essai<=3;essai++){
+    try{
+      note('arrêt demandé, essai '+essai);
+      const t=await demander('arret',2500);
+      if(t[3]!==2){note('arrêt refusé, code '+t[3]);ouvert=false;await autoriser();continue;}
+      for(let k=0;k<12;k++){await attendre(250);if(arrete(await mesurer()))return true;}
+    }catch(x){note(x.message);if(!appareil.gatt.connected)break;}
+  }
+  $('danger').hidden=false;return false;
+}
+async function arreter(mesurer){
+  resultat('Arrêt demandé…');
+  resultat(await stopper(mesurer)?'Le tapis annonce l\'arrêt.':'Le tapis n\'a pas confirmé l\'arrêt. Appuie sur son bouton Stop.');
+}
+async function demarrer(mesurer){
+  let parti=false;
+  try{
+    let m=await mesurer();
+    if(m.mode===3)return resultat('Le tapis est en pause, il ne peut pas repartir d\'ici. Appuie une fois sur son bouton Stop, attends quelques secondes, puis réessaie.');
+    if(!arrete(m))return resultat('Le tapis n\'est pas à l\'arrêt : rien n\'a été envoyé.');
+    ouvert=false;if(!await autoriser())return;
+    continuer();
+    const p=await demander('preparation',5000);
+    if(p[3]!==2)return resultat('Le tapis refuse le départ à distance (code '+p[3]+'). Rien n\'a été forcé.');
+    if(m.mode===4){continuer();const t=await demander('repos',5000);if(t[3]!==2)return resultat('Le tapis refuse de revenir au repos (code '+t[3]+').');await attendre(400);}
+    m=await mesurer();
+    if(m.mode!==1||m.consigne!==0)return resultat('Le tapis n\'est pas prêt (mode '+m.mode+') : rien n\'a été lancé.');
+    continuer();
+    resultat('Départ à 2 km/h…');parti=true;
+    const t=await demander('depart',5000);
+    if(t[3]!==2){parti=false;return resultat('Le tapis refuse le départ à distance (code '+t[3]+'). Rien n\'a été forcé.');}
+    for(let k=0;k<30;k++){
+      continuer();await attendre(300);m=await mesurer();
+      if(m.consigne>2.05){await stopper(mesurer);return resultat('Vitesse inattendue : j\'ai demandé l\'arrêt. Vérifie que la bande est arrêtée.');}
+      if(tourne(m)){parti=false;return resultat('Le tapis annonce '+fr(m.consigne,1)+' km/h.');}
+    }
+    // un départ jamais confirmé ne doit pas arriver plus tard par surprise
+    await stopper(mesurer);resultat('Le départ n\'a pas été confirmé : j\'ai demandé l\'arrêt. Vérifie que la bande est arrêtée.');
+  }catch(x){
+    if(x instanceof Interrompu)return note('départ interrompu');
+    if(parti){bande=true;$('danger').hidden=false;if(appareil.gatt.connected)await stopper(mesurer);resultat('Je ne sais pas si le tapis est parti. Appuie sur son bouton Stop.');}
+    throw x;
+  }
+}
+const changerVitesse=v=>async mesurer=>{
+  try{
+    const avant=await mesurer();
+    if(!tourne(avant)||v-avant.consigne>1.01)return resultat('La bande a changé entre-temps : rien n\'a été envoyé.');
+    if(!await autoriser())return;
+    continuer();
+    const t=await demander('vitesse'+v,5000);
+    if(t[3]!==2){ouvert=false;return resultat('Vitesse refusée par le tapis (code '+t[3]+').');}
+    for(let k=0;k<16;k++){
+      continuer();await attendre(300);const m=await mesurer();
+      if(Math.abs(m.consigne-v)<0.05)return resultat('Le tapis annonce '+fr(v,1)+' km/h.');
+      if(!tourne(m))return resultat('Le tapis s\'est arrêté.');
+    }
+    resultat('Accepté, mais la vitesse n\'a pas changé. Rien n\'est renvoyé.');
+  }catch(x){if(x instanceof Interrompu)return note('changement interrompu');throw x;}
+};
+async function dialoguer(moi){
+  const g=await delai(appareil.gatt.connect(),15000,'connexion');
+  const s=await delai(g.getPrimaryService(SERVICE),10000,'service');
+  const e=await delai(s.getCharacteristic(ECRITURE),8000,'canal d\'envoi');
+  const l=await delai(s.getCharacteristic(LECTURE),8000,'canal de lecture');
+  if(moi!==session)return;
+  ecrire=e;morceaux=[];
+  l.removeEventListener('characteristicvaluechanged',recu);
+  l.addEventListener('characteristicvaluechanged',recu);
+  await delai(l.startNotifications(),8000,'abonnement');
+  await demander('appareil',5000);
+  for(const q of ['modules','commandes','systeme','version','limites']){
+    if(moi!==session)return;
+    try{await demander(q);}catch(x){if(!appareil.gatt.connected)throw x;note(q+' : '+x.message);}
+  }
+  let pouls=true,rates=0,premiere=true;
+  ouvert=false;action=null;
+  while(moi===session&&appareil.gatt.connected){
+    const t0=performance.now();
+    try{
+      const t=await demander(pouls?'mesurePouls':'mesure');
+      const m=lireMesure(t,pouls);
+      if(!m)throw new Error('mesure refusée, code '+t[3]);
+      if(moi!==session)return;
+      rates=0;afficher(m,t);derniere=m;boutons();
+      if(premiere){premiere=false;if(!debut)debut=Date.now();dire('Connecté.');}
+      if(action){const a=action;action=null;occupe=true;boutons();
+        try{await a(async()=>{const u=await demander(pouls?'mesurePouls':'mesure'),n=lireMesure(u,pouls);if(!n)throw new Error('mesure refusée');afficher(n,u);derniere=n;return n;});}
+        finally{occupe=false;boutons();}}
+    }catch(x){
+      note(x.message);
+      if(premiere&&pouls){pouls=false;continue;}
+      if(++rates>=3)throw new Error('le tapis ne répond plus');
+    }
+    do await attendre(50);while(!action&&performance.now()-t0<500);
+  }
+  if(moi===session)throw new Error('liaison coupée');
+}
+async function lancer(){
+  const moi=++session;voulu=true;
+  $('connecter').disabled=$('tous').disabled=true;$('arreter').hidden=false;
+  ecranAllume(true);
+  let echecs=0;
+  while(moi===session){
+    const avant=mesures;
+    try{dire(debut?'Reconnexion…':'Connexion au tapis…');await dialoguer(moi);}
+    catch(x){
+      if(moi!==session)return;
+      note('coupure : '+x.message);effacer();
+      if(mesures>avant){coupures++;echecs=0;}
+      if(++echecs>=4){finir('Connexion impossible : '+x.message+'. Vérifie que QZ et iFit sont fermés, puis réessaie.',true);return;}
+      try{appareil.gatt.disconnect();}catch(_){}
+      await attendre(1500);
+    }
+  }
+}
+function finir(texte,alerte){
+  session++;voulu=false;
+  try{if(appareil)appareil.gatt.disconnect();}catch(_){}
+  ecranAllume(false);effacer();
+  $('connecter').disabled=$('tous').disabled=false;$('arreter').hidden=true;dire(texte,alerte);
+}
+async function choisir(tous){
+  try{
+    // Le choix du tapis doit partir directement du toucher.
+    appareil=await navigator.bluetooth.requestDevice(tous
+      ?{acceptAllDevices:true,optionalServices:[SERVICE]}
+      :{filters:[{namePrefix:'I_TL'},{namePrefix:'I_IT'}],optionalServices:[SERVICE]});
+  }catch(x){dire(x.name==='NotFoundError'?'Aucun tapis choisi.':'Le Bluetooth a refusé : '+x.message,true);return;}
+  debut=0;mesures=0;coupures=0;vitesseMax=0;plusLongTrou=0;dernierRecu=0;derniereLigne='';cache=0;changements.length=0;
+  $('duree').textContent='0:00';$('mesures').textContent='0';
+  note('choisi : '+(appareil.name||'sans nom'));
+  lancer();
+}
+for(const b of document.querySelectorAll('#vitesses button'))b.onclick=()=>{if(!b.disabled)ordonner(changerVitesse(+b.dataset.v));};
+$('stop').onclick=()=>{
+  if(decompte){annulerDepart();resultat('Départ annulé.');}
+  arretVoulu=true;action=arreter;boutons();
+};
+$('marche').onclick=()=>{$('confirmer').hidden=false;};
+$('annule').onclick=()=>{$('confirmer').hidden=true;};
+$('confirme').onclick=()=>{
+  $('confirmer').hidden=true;let n=3;
+  const dit=()=>{$('resultat').textContent='Départ dans '+n+'… « Arrêter la bande » annule.';};
+  dit();annulerDepart();
+  decompte=setInterval(()=>{
+    if(document.hidden||!derniere||!arrete(derniere)){annulerDepart();resultat('Départ annulé.');return boutons();}
+    if(--n)return dit();
+    annulerDepart();ordonner(demarrer);
+  },1000);
+  boutons();
+};
+$('couper').onclick=()=>{note('coupure volontaire à '+fr(derniere.consigne,1)+' km/h');finir('Liaison coupée exprès.');$('question').hidden=false;$('resultat').textContent='';};
+$('oui').onclick=()=>{note('VU : la bande tourne encore après la coupure');$('question').hidden=true;resultat('Noté. Arrête maintenant le tapis avec son bouton Stop.');};
+$('non').onclick=()=>{note('VU : la bande s\'est arrêtée après la coupure');$('question').hidden=true;bande=false;$('danger').hidden=true;resultat('Noté : la bande s\'est arrêtée.');};
+$('connecter').onclick=()=>choisir(false);
+$('tous').onclick=()=>choisir(true);
+$('arreter').onclick=()=>{if(bande)return resultat('Arrête d\'abord la bande.');finir('Déconnecté.');};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&voulu)cache++;note(document.hidden?'page cachée':'page visible');});
+
+function rapport(){
+  return ['ESSAI MARCHE',
+    'Durée : '+temps()+' | mesures : '+mesures+' | coupures : '+coupures,
+    'Vitesse la plus haute : '+fr(vitesseMax,1)+' km/h | plus long trou : '+fr(plusLongTrou/1000,1)+' s | page cachée : '+cache+' fois',
+    'Navigateur : '+navigator.userAgent,
+    'Suite des valeurs : '+(changements.slice(0,60).join(' > ')||'aucune'),
+    '','JOURNAL',...journal].join('\n');
+}
+$('copier').onclick=async()=>{
+  const z=$('rapport');z.value=rapport();
+  try{await navigator.clipboard.writeText(z.value);$('copie').textContent='Rapport copié : colle-le dans la conversation.';}
+  catch(_){z.hidden=false;z.focus();z.select();$('copie').textContent='Copie le texte ci-dessous, puis colle-le dans la conversation.';}
+};
+if(!navigator.bluetooth){$('sansBluetooth').hidden=false;$('connecter').disabled=$('tous').disabled=true;$('etat').textContent='Bluetooth indisponible dans ce navigateur.';}
+</script>
+</body>
+</html>

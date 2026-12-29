@@ -12,3 +12,7 @@ Dans `grand-air/` : l'application complète, à ouvrir dans Bluefy. Elle lit le 
 ## Essai de la pente
 
 Dans `pente/` : page d'essai qui ne règle que la pente, de 0 à 3 %. Elle ne contient aucun ordre de départ, d'arrêt ou de vitesse.
+
+## Essai marche et arrêt
+
+Dans `marche/` : page d'essai qui démarre la bande à 2 km/h, va jusqu'à 4 km/h et l'arrête. À utiliser sans personne sur la bande, à côté du bouton Stop.
