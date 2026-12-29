@@ -8,3 +8,7 @@ Protocole d'après [QZ (qdomyos-zwift)](https://github.com/cagnulein/qdomyos-zwi
 ## Grand Air pour iPad
 
 Dans `grand-air/` : l'application complète, à ouvrir dans Bluefy. Elle lit le tapis sans rien lui commander. Les séances et les vidéos restent sur l'appareil.
+
+## Essai de la pente
+
+Dans `pente/` : page d'essai qui ne règle que la pente, de 0 à 3 %. Elle ne contient aucun ordre de départ, d'arrêt ou de vitesse.

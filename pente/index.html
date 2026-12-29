@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Essai de la pente</title>
+<!--
+  Lecture et réglage de la pente seulement (0 à 3 %) d'un tapis ProForm / NordicTrack en Bluetooth, depuis un navigateur.
+  Protocole : d'après QZ (qdomyos-zwift, docs/fitpro-protocol.md et fitproprotocol.h).
+  Licence : GPL-3.0-or-later, comme QZ. Aucune donnée n'est envoyée ni enregistrée.
+-->
+<style>
+:root{--fond:#f3f5f1;--carte:#fff;--encre:#17251d;--doux:#56665c;--vert:#1c6b45;--trait:#d9dfd8;--alerte:#9a3412}
+@media (prefers-color-scheme:dark){:root{--fond:#101713;--carte:#1a231d;--encre:#edf3ee;--doux:#a3b3a8;--vert:#5cc48e;--trait:#2e3a32;--alerte:#fdba74}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--encre);font:18px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;line-height:1.2;margin:0 0 4px}
+p{margin:0 0 12px}.doux{color:var(--doux)}
+.carte{background:var(--carte);border:1px solid var(--trait);border-radius:18px;padding:22px;margin-top:18px}
+#vitesse{font-size:clamp(88px,24vw,168px);line-height:1;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.unite{font-size:24px;color:var(--doux)}
+.lignes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+.lignes b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.lignes span{color:var(--doux);font-size:15px}
+button{font:inherit;font-weight:600;min-height:54px;padding:0 24px;border-radius:14px;border:1px solid var(--trait);background:var(--carte);color:var(--encre);cursor:pointer}
+button.fort{background:var(--vert);border-color:var(--vert);color:#fff;width:100%;font-size:21px;min-height:64px}
+@media (prefers-color-scheme:dark){button.fort{color:#08130d}}
+button:disabled{opacity:.55}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--vert);outline-offset:3px}
+.rang{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#etat{font-weight:600;margin:16px 0 0}#etat.alerte{color:var(--alerte)}
+ol{padding-left:24px;margin:0}li{margin-bottom:8px}
+textarea{width:100%;height:220px;margin-top:12px;font:13px/1.4 ui-monospace,Menlo,monospace;background:var(--fond);color:var(--encre);border:1px solid var(--trait);border-radius:10px;padding:10px}
+[hidden]{display:none!important}
+a{color:var(--vert)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Essai de la pente</h1>
+  <p class="doux">Cette page peut seulement changer la pente, de 0 à 3 %. Elle ne peut ni démarrer, ni arrêter le tapis, ni changer sa vitesse.</p>
+
+  <div class="carte" id="sansBluetooth" hidden>
+    <p><b>Ce navigateur ne sait pas utiliser le Bluetooth.</b></p>
+    <p>Sur l'iPad, installe <a href="https://apps.apple.com/app/id1492822055">Bluefy</a> (gratuit), puis ouvre cette même adresse dedans.</p>
+  </div>
+
+  <div class="carte">
+    <button class="fort" id="connecter">Connecter</button>
+    <div class="rang">
+      <button id="tous">Mon tapis n'est pas dans la liste</button>
+      <button id="arreter" hidden>Déconnecter</button>
+    </div>
+    <p id="etat" role="status">Pas encore connecté.</p>
+  </div>
+
+  <div class="carte">
+    <div><span id="vitesse">–</span> <span class="unite">km/h</span></div>
+    <div class="lignes">
+      <div><b id="pente">–</b><span>pente</span></div>
+      <div><b id="duree">0:00</b><span>temps connecté</span></div>
+      <div><b id="mesures">0</b><span>mesures reçues</span></div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <p><b>Régler la pente</b></p>
+    <div class="rang" id="pentes">
+      <button data-p="1" disabled>1 %</button><button data-p="2" disabled>2 %</button><button data-p="3" disabled>3 %</button><button data-p="0" disabled>Remettre à plat</button>
+    </div>
+    <p id="resultat" role="status" class="doux" style="margin-top:14px">Les boutons s'activent quand la bande tourne.</p>
+    <div id="question" hidden>
+      <p><b>Le tapis s'est-il vraiment incliné ?</b></p>
+      <div class="rang"><button id="oui">Oui, il a bougé</button><button id="non">Non, rien</button></div>
+    </div>
+    <div id="preparer" hidden>
+      <p><b>Dernière méthode à essayer.</b> Arrête le tapis avec son bouton Stop, puis touche « Préparer ». Personne sur la bande. Ensuite, redémarre avec les boutons du tapis et réessaie 1 %.</p>
+      <div class="rang"><button id="bPreparer" disabled>Préparer</button></div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <ol>
+      <li>Ferme QZ et iFit partout, puis touche « Connecter ».</li>
+      <li>Personne sur la bande. Reste à côté, près du bouton Stop du tapis.</li>
+      <li>Démarre le tapis <b>avec ses propres boutons</b>, à 2 km/h.</li>
+      <li>Touche « 1 % » et regarde si le tapis monte. Réponds à la question, puis essaie 2 %, 3 % et « Remettre à plat ».</li>
+      <li>Si la vitesse change toute seule, arrête le tapis avec Stop.</li>
+      <li>Touche « Copier le rapport », même si rien n'a bougé.</li>
+    </ol>
+    <div class="rang"><button id="copier">Copier le rapport</button></div>
+    <p id="copie" class="doux" role="status"></p>
+    <textarea id="rapport" readonly hidden aria-label="Rapport de l'essai"></textarea>
+  </div>
+</main>
+<script>
+'use strict';
+const SERVICE='00001533-1412-efde-1523-785feabcd123';
+const ECRITURE='00001534-1412-efde-1523-785feabcd123';
+const LECTURE='00001535-1412-efde-1523-785feabcd123';
+
+// Tout ce que cette page peut envoyer, écrit en toutes lettres, plus le déverrouillage calculé plus bas.
+// Les ordres de pente n'écrivent que le champ 1 (la pente). Aucun message ne contient le champ 0 (vitesse)
+// ni le champ 12 (départ, pause, arrêt).
+const QUESTIONS=Object.freeze({
+  appareil: Object.freeze(['fe020802','ff08020402040204818700000000000000000000']),
+  modules:  Object.freeze(['fe020802','ff08020402040404808800000000000000000000']),
+  commandes:Object.freeze(['fe020802','ff08020402040404889000000000000000000000']),
+  systeme:  Object.freeze(['fe020b02','ff0b020402070207820000008b00000000000000']),
+  version:  Object.freeze(['fe020a02','ff0a0204020602068400008c0000000000000000']),
+  limites:  Object.freeze(['fe020e02','ff0e0204020a040a020004000000d8ec00000000']),
+  mesurePouls:Object.freeze(['fe020d02','ff0d0204020904090200030314012a0000000000']),
+  mesure:   Object.freeze(['fe020d02','ff0d020402090409020003031001260000000000']),
+  pente0:   Object.freeze(['fe020d02','ff0d020402090409020102000000120000000000']),
+  pente1:   Object.freeze(['fe020d02','ff0d020402090409020102640000760000000000']),
+  pente2:   Object.freeze(['fe020d02','ff0d020402090409020102c80000da0000000000']),
+  pente3:   Object.freeze(['fe020d02','ff0d0204020904090201022c01003f0000000000']),
+  // préparation faite par QZ avant de piloter le 545i (champ 95) : ne met rien en marche
+  preparation:Object.freeze(['fe021703','0012020402130413020c00000000000000000000','ff0500800000a500000000000000000000000000'])
+});
+const CODE={appareil:0x81,modules:0x80,commandes:0x88,systeme:0x82,version:0x84,limites:2,mesurePouls:2,mesure:2,pente0:2,pente1:2,pente2:2,pente3:2,preparation:2,deverrouiller:0x90};
+const TAILLE={limites:13,mesurePouls:16,mesure:12,pente0:5,pente1:5,pente2:5,pente3:5,preparation:5};
+const reponses={};
+const MARCHE=[2,10,11,13];
+
+const $=id=>document.getElementById(id);
+const hex=o=>Array.from(o,x=>x.toString(16).padStart(2,'0')).join('');
+const octets=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
+const attendre=ms=>new Promise(r=>setTimeout(r,ms));
+const fr=(n,d)=>n.toFixed(d).replace('.',',');
+
+let appareil=null,ecrire=null,voulu=false,session=0,debut=0,mesures=0,coupures=0,attente=null,morceaux=[];
+let derniereLigne='',vitesseMax=0,plusLongTrou=0,dernierRecu=0,cache=0;
+const journal=[],changements=[];
+function note(t){const l=new Date().toLocaleTimeString('fr-FR')+' '+t;journal.push(l);if(journal.length>400)journal.splice(120,1);}
+function dire(t,alerte){$('etat').textContent=t;$('etat').className=alerte?'alerte':'';note('['+t+']');}
+function delai(p,ms,quoi){let t;return Promise.race([p,new Promise((_,non)=>{t=setTimeout(()=>non(new Error('délai dépassé : '+quoi)),ms);})]).finally(()=>clearTimeout(t));}
+
+// Remet bout à bout les morceaux d'une réponse ; tout message abîmé est jeté.
+function assembler(m){
+  if(!m.length)return null;
+  if(m[0]===0xfe){morceaux=(m.length>=4&&m[1]===2&&m[3]>=2&&m[3]<=16)?[m]:[];return null;}
+  if(!morceaux.length)return null;
+  morceaux.push(m);
+  const tete=morceaux[0];
+  if(m[0]!==0xff&&morceaux.length<tete[3])return null;
+  const tout=morceaux;morceaux=[];
+  if(tout.length!==tete[3])return null;
+  const corps=[];
+  for(let i=1;i<tout.length;i++){
+    const c=tout[i],fin=i===tout.length-1,n=c[1];
+    if(c[0]!==(fin?0xff:i-1)||!n||n>18||c.length<2+n)return null;
+    corps.push(...c.slice(2,2+n));
+  }
+  if(corps.length!==tete[2]||corps.length<8||corps[0]!==1||corps[1]!==4||corps[2]!==2||corps[3]!==corps.length-4)return null;
+  const t=corps.slice(4),somme=t.slice(0,-1).reduce((a,b)=>(a+b)&255,0);
+  return t[1]===t.length&&t[t.length-1]===somme?t:null;
+}
+function recu(e){
+  const v=e.target.value,m=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();
+  const t=assembler(m);
+  if(!t||!attente)return;
+  const {nom,oui}=attente;
+  if(t[0]!==4&&t[0]!==2||t[2]!==CODE[nom])return;
+  if(TAILLE[nom]&&t.length!==TAILLE[nom]&&(t[3]===2||t.length!==5))return; // réponse tardive à une autre question
+  attente=null;oui(t);
+}
+async function demander(nom,ms=3000){
+  const question=nom==='deverrouiller'?deverrouillage():QUESTIONS[nom];
+  if(!question)throw new Error('question inconnue');
+  const c=ecrire;
+  const reponse=new Promise(oui=>{attente={nom,oui};});
+  try{
+    for(const h of question){
+      const o=octets(h);
+      await delai(c.writeValueWithResponse?c.writeValueWithResponse(o):c.writeValue(o),4000,'envoi');
+    }
+    const t=await delai(reponse,ms,'réponse « '+nom+' »');
+    reponses[nom]=t;
+    if(!nom.startsWith('mesure'))note(nom+' : '+hex(t));
+    return t;
+  }finally{attente=null;}
+}
+// Déverrouillage (0x90) : calcul repris de QZ, lui-même tiré d'OpenFit (GPL-3.0-or-later).
+// Il autorise les réglages à distance, mais n'en fait aucun.
+function deverrouillage(){
+  const i=reponses.appareil,s=reponses.systeme,v=reponses.version;
+  if(!i||!s||!v||i[3]!==2||s[3]!==2||v[3]!==2||i.length<11||s.length<16||v.length<6)throw new Error('informations du tapis incomplètes');
+  const petit=o=>o<128?o:o-256,mot4=(t,k)=>(t[k]|t[k+1]<<8|t[k+2]<<16|t[k+3]<<24);
+  let masque=0;for(let k=0;k<4;k++)masque=(masque+Math.imul(petit(i[6+k]),1<<8*k))|0;
+  const facteur=mot4(s,7);let cle=mot4(s,11);
+  if(cle===370357&&facteur===39915)cle=374677;
+  const c=[];
+  for(let k=0;k<32;k++){
+    const m=!(masque>>>k&1)?Math.imul(k+facteur|0,k+1):k<16?(cle<<16|cle>>16)>>k:cle>>k;
+    c.push((k+1^m)&255);
+  }
+  const secret=petit(v[4])*8;for(let k=0;k<4;k++)c.push(secret>>8*k&255);
+  const t=[4,40,0x90,...c];t.push(t.reduce((a,b)=>a+b&255,0));
+  const p=[2,4,2,40,...t.slice(0,40)],m=['fe022c04'];
+  for(let k=0;k<3;k++){const x=p.slice(k*18,k*18+18);m.push(hex([k===2?255:k,x.length,...x,...Array(18-x.length).fill(0)]));}
+  return m;
+}
+const mot=(t,i)=>t[i]|t[i+1]<<8;
+const signe=n=>n<32768?n:n-65536;
+function lireMesure(t,pouls){
+  if(t[3]!==2)return null;
+  const d=pouls?4:0,mode=t[8+d],consigne=mot(t,4)/100,bande=mot(t,9+d)/100;
+  // Le 545i laisse toujours « bande » à zéro : pendant la course, on montre la vitesse demandée.
+  return {mode,consigne,bande,pente:signe(mot(t,6))/100,vitesse:MARCHE.includes(mode)?consigne:bande};
+}
+function afficher(m,brut){
+  const n=performance.now();
+  if(dernierRecu)plusLongTrou=Math.max(plusLongTrou,n-dernierRecu);
+  dernierRecu=n;mesures++;vitesseMax=Math.max(vitesseMax,m.vitesse);
+  $('vitesse').textContent=fr(m.vitesse,1);$('pente').textContent=fr(m.pente,1)+' %';$('mesures').textContent=mesures;
+  const l=fr(m.vitesse,1)+' km/h, pente '+fr(m.pente,1)+' %, mode '+m.mode+', bande '+fr(m.bande,1);
+  if(l!==derniereLigne){derniereLigne=l;note(l+' : '+hex(brut));changements.push(l);}
+}
+const temps=()=>{const s=debut?Math.floor((Date.now()-debut)/1000):0;return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+setInterval(()=>{if(voulu&&debut)$('duree').textContent=temps();},500);
+
+let verrou=null;
+async function ecranAllume(oui){
+  try{
+    if(navigator.bluetooth&&navigator.bluetooth.setScreenDimEnabled){navigator.bluetooth.setScreenDimEnabled(oui);note('écran allumé (Bluefy) : '+oui);}
+    else if(oui&&navigator.wakeLock){verrou=await navigator.wakeLock.request('screen');note('écran allumé : oui');}
+    else if(verrou){await verrou.release();verrou=null;}
+  }catch(e){note('écran allumé : refusé, '+e.message);}
+}
+function effacer(){ derniere=null;action=null;occupe=false;boutons();$('vitesse').textContent='–';$('pente').textContent='–'; }
+
+let derniere=null,action=null,occupe=false,methode='directe',essaiPente=null;
+const tourne=()=>!!derniere&&[2,10].includes(derniere.mode)&&derniere.vitesse>0;
+function boutons(){
+  const pret=voulu&&!!derniere&&!occupe&&!action;
+  for(const b of document.querySelectorAll('#pentes button'))b.disabled=!(pret&&tourne());
+  $('bPreparer').disabled=!(pret&&!derniere.vitesse&&!tourne());
+}
+function resultat(t){$('resultat').textContent=t;note('>> '+t);}
+// Envoie la pente, puis relit ce que le tapis annonce. Jamais de renvoi à l'aveugle après une coupure.
+async function regler(p,mesurer){
+  const avant=derniere;
+  if(!tourne()){resultat('La bande ne tourne plus : rien n\'a été envoyé.');return true;}
+  note('pente demandée : '+p+' % (méthode '+methode+')');
+  const t=await demander('pente'+p,5000);
+  if(t[3]!==2){note('refusé, code '+t[3]);return false;}
+  for(let k=0;k<12;k++){
+    await attendre(400);const m=await mesurer();
+    if(m.vitesse!==avant.vitesse){resultat('La vitesse affichée a changé. Si ce n\'est pas toi, arrête le tapis avec Stop.');return true;}
+    if(Math.abs(m.pente-p)<0.05){essaiPente=p;$('question').hidden=false;resultat('Le tapis annonce '+fr(p,1)+' % (méthode '+methode+').');return true;}
+  }
+  note('accepté, mais la pente annoncée ne change pas');return false;
+}
+const demanderPente=p=>async mesurer=>{
+  $('question').hidden=true;resultat('Envoi de la pente…');
+  if(await regler(p,mesurer))return;
+  if(methode==='directe'){
+    const t=await demander('deverrouiller',5000);
+    if(t[3]===2){methode='déverrouillée';await mesurer();if(await regler(p,mesurer))return;}
+    else note('déverrouillage refusé, code '+t[3]);
+  }
+  if(methode==='préparée')return resultat('Le tapis n\'a pas changé sa pente. Copie le rapport : l\'essai est fini.');
+  $('preparer').hidden=false;resultat('Le tapis n\'a pas changé sa pente. Il reste une méthode, juste en dessous.');
+};
+async function preparer(mesurer){
+  const m=await mesurer();
+  if(m.vitesse||[2,10].includes(m.mode))return resultat('Arrête d\'abord le tapis avec son bouton Stop.');
+  const d=await demander('deverrouiller',5000),t=d[3]===2?await demander('preparation',5000):d;
+  if(t[3]!==2)return resultat('Préparation refusée par le tapis (code '+t[3]+'). Copie le rapport : l\'essai est fini.');
+  methode='préparée';$('preparer').hidden=true;resultat('Préparé. Redémarre avec les boutons du tapis, puis touche 1 %.');
+}
+async function dialoguer(moi){
+  const g=await delai(appareil.gatt.connect(),15000,'connexion');
+  const s=await delai(g.getPrimaryService(SERVICE),10000,'service');
+  const e=await delai(s.getCharacteristic(ECRITURE),8000,'canal d\'envoi');
+  const l=await delai(s.getCharacteristic(LECTURE),8000,'canal de lecture');
+  if(moi!==session)return;
+  ecrire=e;morceaux=[];
+  l.removeEventListener('characteristicvaluechanged',recu);
+  l.addEventListener('characteristicvaluechanged',recu);
+  await delai(l.startNotifications(),8000,'abonnement');
+  await demander('appareil',5000);
+  for(const q of ['modules','commandes','systeme','version','limites']){
+    if(moi!==session)return;
+    try{await demander(q);}catch(x){if(!appareil.gatt.connected)throw x;note(q+' : '+x.message);}
+  }
+  let pouls=true,rates=0,premiere=true;
+  methode='directe';action=null;
+  while(moi===session&&appareil.gatt.connected){
+    const t0=performance.now();
+    try{
+      const t=await demander(pouls?'mesurePouls':'mesure');
+      const m=lireMesure(t,pouls);
+      if(!m)throw new Error('mesure refusée, code '+t[3]);
+      if(moi!==session)return;
+      rates=0;afficher(m,t);derniere=m;boutons();
+      if(premiere){premiere=false;if(!debut)debut=Date.now();dire('Connecté.');}
+      if(action){const a=action;action=null;occupe=true;boutons();
+        try{await a(async()=>{const u=await demander(pouls?'mesurePouls':'mesure'),n=lireMesure(u,pouls);if(!n)throw new Error('mesure refusée');afficher(n,u);derniere=n;return n;});}
+        finally{occupe=false;boutons();}}
+    }catch(x){
+      note(x.message);
+      if(premiere&&pouls){pouls=false;continue;}
+      if(++rates>=3)throw new Error('le tapis ne répond plus');
+    }
+    await attendre(Math.max(50,500-(performance.now()-t0)));
+  }
+  if(moi===session)throw new Error('liaison coupée');
+}
+async function lancer(){
+  const moi=++session;voulu=true;
+  $('connecter').disabled=$('tous').disabled=true;$('arreter').hidden=false;
+  ecranAllume(true);
+  let echecs=0;
+  while(moi===session){
+    const avant=mesures;
+    try{dire(debut?'Reconnexion…':'Connexion au tapis…');await dialoguer(moi);}
+    catch(x){
+      if(moi!==session)return;
+      note('coupure : '+x.message);effacer();
+      if(mesures>avant){coupures++;echecs=0;}
+      if(++echecs>=4){finir('Connexion impossible : '+x.message+'. Vérifie que QZ et iFit sont fermés, puis réessaie.',true);return;}
+      try{appareil.gatt.disconnect();}catch(_){}
+      await attendre(1500);
+    }
+  }
+}
+function finir(texte,alerte){
+  session++;voulu=false;
+  try{if(appareil)appareil.gatt.disconnect();}catch(_){}
+  ecranAllume(false);effacer();
+  $('connecter').disabled=$('tous').disabled=false;$('arreter').hidden=true;dire(texte,alerte);
+}
+async function choisir(tous){
+  try{
+    // Le choix du tapis doit partir directement du toucher.
+    appareil=await navigator.bluetooth.requestDevice(tous
+      ?{acceptAllDevices:true,optionalServices:[SERVICE]}
+      :{filters:[{namePrefix:'I_TL'},{namePrefix:'I_IT'}],optionalServices:[SERVICE]});
+  }catch(x){dire(x.name==='NotFoundError'?'Aucun tapis choisi.':'Le Bluetooth a refusé : '+x.message,true);return;}
+  debut=0;mesures=0;coupures=0;vitesseMax=0;plusLongTrou=0;dernierRecu=0;derniereLigne='';cache=0;changements.length=0;
+  $('duree').textContent='0:00';$('mesures').textContent='0';
+  note('choisi : '+(appareil.name||'sans nom'));
+  lancer();
+}
+for(const b of document.querySelectorAll('#pentes button'))b.onclick=()=>{if(b.disabled)return;action=demanderPente(+b.dataset.p);boutons();};
+$('bPreparer').onclick=()=>{action=preparer;boutons();};
+$('oui').onclick=()=>{note('VU : le tapis a vraiment bougé, '+essaiPente+' %');$('question').hidden=true;$('resultat').textContent='Noté : le tapis a bougé. Essaie la pente suivante.';};
+$('non').onclick=()=>{note('VU : le tapis n\'a pas bougé, '+essaiPente+' %');$('question').hidden=true;$('resultat').textContent='Noté : rien n\'a bougé.';};
+$('connecter').onclick=()=>choisir(false);
+$('tous').onclick=()=>choisir(true);
+$('arreter').onclick=()=>finir('Déconnecté.');
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&voulu)cache++;note(document.hidden?'page cachée':'page visible');});
+
+function rapport(){
+  return ['ESSAI PENTE',
+    'Méthode : '+methode,
+    'Durée : '+temps()+' | mesures : '+mesures+' | coupures : '+coupures,
+    'Vitesse la plus haute : '+fr(vitesseMax,1)+' km/h | plus long trou : '+fr(plusLongTrou/1000,1)+' s | page cachée : '+cache+' fois',
+    'Navigateur : '+navigator.userAgent,
+    'Suite des valeurs : '+(changements.slice(0,60).join(' > ')||'aucune'),
+    '','JOURNAL',...journal].join('\n');
+}
+$('copier').onclick=async()=>{
+  const z=$('rapport');z.value=rapport();
+  try{await navigator.clipboard.writeText(z.value);$('copie').textContent='Rapport copié : colle-le dans la conversation.';}
+  catch(_){z.hidden=false;z.focus();z.select();$('copie').textContent='Copie le texte ci-dessous, puis colle-le dans la conversation.';}
+};
+if(!navigator.bluetooth){$('sansBluetooth').hidden=false;$('connecter').disabled=$('tous').disabled=true;$('etat').textContent='Bluetooth indisponible dans ce navigateur.';}
+</script>
+</body>
+</html>
