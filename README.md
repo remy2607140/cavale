@@ -4,3 +4,7 @@ Page qui lit la vitesse d'un tapis ProForm / NordicTrack en Bluetooth, depuis un
 Lecture seule : aucune commande de départ, d'arrêt, de vitesse ni de pente.
 
 Protocole d'après [QZ (qdomyos-zwift)](https://github.com/cagnulein/qdomyos-zwift). Licence GPL-3.0-or-later.
+
+## Grand Air pour iPad
+
+Dans `grand-air/` : l'application complète, à ouvrir dans Bluefy. Elle lit le tapis sans rien lui commander. Les séances et les vidéos restent sur l'appareil.
